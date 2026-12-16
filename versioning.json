@@ -7,13 +7,44 @@
       "medium": "comics",
       "website": "https://es.mangacrab.org",
       "description": "Manga・Manhwa・Manhua\n\nRestrictions:\n・Locked Chapters",
-      "capabilities": ["browse", "search", "genres", "details", "chapters", "reader"],
+      "capabilities": [
+        "browse",
+        "search",
+        "genres",
+        "details",
+        "chapters",
+        "reader"
+      ],
       "language": "es",
       "contentRating": "mature",
       "settingsSchema": [
-        { "type": "toggle", "key": "showAdult", "label": "Mostrar contenido adulto", "default": false }
+        {
+          "type": "toggle",
+          "key": "showAdult",
+          "label": "Mostrar contenido adulto",
+          "default": false
+        }
       ],
       "sha256": "1ce4119d1ef3889fa211ecc752f59ac4dd0454f68b5109f6c2cc69862b9fcbd5"
+    },
+    {
+      "id": "olympus",
+      "name": "Olympus",
+      "version": "1.0.0",
+      "medium": "comics",
+      "website": "https://olympusxyz.com",
+      "description": "Manga・Manhwa・Manhua\n\nRestrictions:\n・Rate Limit",
+      "capabilities": [
+        "browse",
+        "search",
+        "genres",
+        "details",
+        "chapters",
+        "reader"
+      ],
+      "language": "es",
+      "contentRating": "mature",
+      "sha256": "cb97e591c177fe42230df92f87c4fb1ca5e4b934912918f16ea8e73645868abd"
     }
   ]
 }
