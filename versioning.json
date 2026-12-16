@@ -6,7 +6,7 @@
       "version": "1.0.0",
       "medium": "comics",
       "website": "https://es.mangacrab.org",
-      "icon": "https://raw.githubusercontent.com/AstarothGremo/mis-extensiones/refs/heads/main/mangacrab.png",
+      "iconUrl": "https://raw.githubusercontent.com/AstarothGremo/mis-extensiones/refs/heads/main/mangacrab.png",
       "description": "Manga・Manhwa・Manhua\n\nRestrictions:\n・Locked Chapters",
       "capabilities": [
         "browse",
@@ -34,7 +34,7 @@
       "version": "1.0.0",
       "medium": "comics",
       "website": "https://olympusxyz.com",
-      "icon": "https://raw.githubusercontent.com/AstarothGremo/mis-extensiones/refs/heads/main/olympus.png",
+      "iconUrl": "https://raw.githubusercontent.com/AstarothGremo/mis-extensiones/refs/heads/main/olympus.png",
       "description": "Manga・Manhwa・Manhua\n\nRestrictions:\n・Rate Limit",
       "capabilities": [
         "browse",
