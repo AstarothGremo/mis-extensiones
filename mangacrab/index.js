@@ -194,7 +194,7 @@ async function findClient(manager) {
     probe = `error ${String((error && error.message) || error).slice(0, 50)}`;
   }
   throw new Error(
-    `MangaCrab: no apareció el cliente | portada ${html.length} "${title}" | ` +
+    `MangaCrab [v4]: no apareció el cliente | portada ${html.length} "${title}" | ` +
       `scripts leídos ${stats.read}, HTTP ${JSON.stringify(stats.codes)}, fallos ${stats.errors}${stats.lastError ? ` (${stats.lastError})` : ''} | ` +
       `headers x-: ${[...stats.names].join(', ') || 'ninguno'} | ` +
       `probados: ${tried.join(', ') || 'ninguno'} | ` +
@@ -234,7 +234,7 @@ async function api(manager, path) {
     response = await send(client);
   }
   if (response.status < 200 || response.status >= 300) {
-    throw new Error(`MangaCrab: HTTP ${response.status} en ${path}`);
+    throw new Error(`MangaCrab [v4]: HTTP ${response.status} en ${path}`);
   }
   if (response.data.trim().startsWith('<')) throw new Error('MangaCrab devolvió una página en vez de datos (posible bloqueo de Cloudflare)');
   return JSON.parse(response.data);
