@@ -1,10 +1,12 @@
-// Olympus Scanlation para Sumizuri.
+// Olympus Scanlation para Sumizuri y Boundless Reader.
 // Portado de la extensión es.olympusscanlation de Keiyoushi (Mihon), leída desde su classes.dex.
-// Globals de Sumizuri: App, cheerio, CryptoJS.
+// Solo usa App y cheerio, que es lo que ofrecen ambas apps.
 
 const DEFAULT_BASE = 'https://olympusxyz.com';
 // La extensión original descubre el dominio vigente leyendo el og:url de esta página.
 const DOMAIN_FINDER = 'https://olympus.pages.dev';
+// Las imágenes y portadas viven en este servidor.
+const MEDIA_BASE = 'https://media.imagesolymp.xyz';
 
 // Ponlo en true para que getChapterDetails muestre un error con las URLs de las imágenes (solo para diagnosticar).
 const DEBUG_PAGES = false;
@@ -12,6 +14,8 @@ const DEBUG_PAGES = false;
 let baseCache = null;
 let filtersCache = null;
 let seriesCache = null;
+// Olympus cambia el slug de cada serie a diario. El id numérico no cambia, así que se guarda id -> slug actual.
+let slugById = {};
 
 // Una petición GET con el rate limit de siempre.
 async function fetchRaw(url, headers) {
@@ -46,11 +50,15 @@ async function api(path) {
   return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
 }
 
+// Convierte una portada o ruta del sitio en una dirección completa.
 function fixUrl(url) {
   if (!url) return '';
+  url = String(url);
   if (url.indexOf('//') === 0) return 'https:' + url;
+  if (/^https?:\/\//i.test(url) || url.indexOf('data:') === 0) return url;
+  if (/^\/?comics\//.test(url)) return MEDIA_BASE + (url.charAt(0) === '/' ? '' : '/') + url;
   if (url.charAt(0) === '/') return (baseCache || DEFAULT_BASE) + url;
-  return url;
+  return (baseCache || DEFAULT_BASE) + '/' + url;
 }
 
 // Géneros y estados que el sitio ofrece como filtros.
@@ -59,14 +67,6 @@ async function getFilters() {
   const res = await api('/api/genres-statuses');
   filtersCache = { genres: res.genres || [], statuses: res.statuses || [] };
   return filtersCache;
-}
-
-// Lista completa de series; se usa para buscar por título.
-async function getSeriesList() {
-  if (seriesCache) return seriesCache;
-  const res = await api('/api/series/list');
-  seriesCache = unwrap(res).items;
-  return seriesCache;
 }
 
 // La API no siempre usa la misma forma:
@@ -82,16 +82,58 @@ function unwrap(res) {
   return { items: items, current: inner.current_page || res.current_page, last: inner.last_page || res.last_page };
 }
 
+// Apunta el slug actual de cada serie que pasa por aquí.
+function remember(items) {
+  (Array.isArray(items) ? items : []).forEach(function (i) {
+    if (i && i.id != null && i.slug) slugById[String(i.id)] = i.slug;
+  });
+}
+
+// Lista completa de series: sirve para buscar por título y para saber el slug de hoy de cada id.
+async function getSeriesList(force) {
+  if (seriesCache && !force) return seriesCache;
+  const res = await api('/api/series/list');
+  seriesCache = unwrap(res).items;
+  remember(seriesCache);
+  return seriesCache;
+}
+
+// Devuelve el slug actual de una serie a partir de su id.
+// Las series guardadas con la versión anterior tienen un slug como identificador: se usan tal cual.
+async function resolveSlug(mangaId, force) {
+  const key = String(mangaId);
+  if (!/^\d+$/.test(key)) return key;
+  if (!force && slugById[key]) return slugById[key];
+  await getSeriesList(true);
+  if (slugById[key]) return slugById[key];
+  throw new Error('No se encontró la serie ' + key + ' en la lista del sitio');
+}
+
+// Ejecuta fn con el slug de hoy; si el sitio responde 404 porque el slug cambió, lo busca de nuevo y reintenta una vez.
+async function withSlug(mangaId, fn) {
+  const slug = await resolveSlug(mangaId, false);
+  try {
+    return await fn(slug);
+  } catch (e) {
+    if (!/HTTP (404|410)\b/.test(String((e && e.message) || e))) throw e;
+    const fresh = await resolveSlug(mangaId, true);
+    if (fresh === slug) throw e;
+    return await fn(fresh);
+  }
+}
+
 // Convierte los items de la API al formato de Sumizuri, quitando novelas y repetidos.
 function toResults(items) {
+  remember(items);
   const seen = {};
   const out = [];
   (Array.isArray(items) ? items : []).forEach(function (item) {
-    if (!item || !item.slug) return;
+    if (!item || (!item.slug && item.id == null)) return;
     if (item.type && item.type !== 'comic') return;
-    if (seen[item.slug]) return;
-    seen[item.slug] = true;
-    out.push({ mangaId: item.slug, title: item.name, image: fixUrl(item.cover) });
+    const id = item.id != null ? String(item.id) : item.slug;
+    if (seen[id]) return;
+    seen[id] = true;
+    out.push({ mangaId: id, title: item.name, image: fixUrl(item.cover) });
   });
   return out;
 }
@@ -179,7 +221,7 @@ class Source {
     // Búsqueda por texto: la extensión original filtra la lista completa en local.
     if (title) {
       const q = title.toLowerCase();
-      const list = await getSeriesList();
+      const list = await getSeriesList(false);
       const found = list.filter((s) => s.name && s.name.toLowerCase().indexOf(q) !== -1);
       return { results: toResults(found), metadata: undefined };
     }
@@ -205,8 +247,10 @@ class Source {
   }
 
   async getMangaDetails(mangaId) {
-    const res = await api('/api/series/' + encodeURIComponent(mangaId) + '?type=comic');
-    const m = res.data;
+    const res = await withSlug(mangaId, function (slug) {
+      return api('/api/series/' + encodeURIComponent(slug) + '?type=comic');
+    });
+    const m = res.data || res;
     const f = await getFilters();
 
     // El estado llega como { id }; su nombre sale de la lista de estados.
@@ -227,23 +271,26 @@ class Source {
   }
 
   async getChapters(mangaId) {
-    const all = [];
-    const seen = {};
-    let total = Infinity;
-    for (let page = 1; page <= 200 && all.length < total; page++) {
-      const res = await api('/api/series/' + encodeURIComponent(mangaId) + '/chapters?page=' + page + '&direction=desc&type=comic');
-      const list = res.data || [];
-      if (!list.length) break;
-      let added = 0;
-      list.forEach(function (c) {
-        if (seen[c.id]) return;
-        seen[c.id] = true;
-        all.push(c);
-        added++;
-      });
-      if (!added) break;
-      if (res.meta && res.meta.total != null) total = res.meta.total;
-    }
+    const all = await withSlug(mangaId, async function (slug) {
+      const out = [];
+      const seen = {};
+      let total = Infinity;
+      for (let page = 1; page <= 200 && out.length < total; page++) {
+        const res = await api('/api/series/' + encodeURIComponent(slug) + '/chapters?page=' + page + '&direction=desc&type=comic');
+        const list = res.data || [];
+        if (!list.length) break;
+        let added = 0;
+        list.forEach(function (c) {
+          if (seen[c.id]) return;
+          seen[c.id] = true;
+          out.push(c);
+          added++;
+        });
+        if (!added) break;
+        if (res.meta && res.meta.total != null) total = res.meta.total;
+      }
+      return out;
+    });
     return all.map((c) => ({
       chapterId: String(c.id),
       name: 'Capitulo ' + c.name,
@@ -256,54 +303,60 @@ class Source {
   // El sitio redirige a otros dominios, así que las rutas relativas se resuelven contra el dominio final.
   async getChapterDetails(mangaId, chapterId) {
     const base = await getBase();
-    const url = base + '/capitulo/' + chapterId + '/comic-' + mangaId;
 
-    // Primero como si vinieras navegando dentro del sitio; si da relleno, como si abrieras el enlace directo.
-    const attempts = [base + '/', null];
-    let pages = [];
-    let pageUrl = base;
-    let rawFirst = '';
-    let res = null;
-    let used = 0;
+    const result = await withSlug(mangaId, async function (slug) {
+      const url = base + '/capitulo/' + chapterId + '/comic-' + slug;
 
-    for (let t = 0; t < attempts.length; t++) {
-      used = t + 1;
-      res = await fetchRaw(url, browserHeaders(attempts[t]));
-      if (res.status < 200 || res.status >= 300) throw new Error('HTTP ' + res.status + ' en ' + url);
-      const $ = cheerio.load(res.data);
+      // Primero como si vinieras navegando dentro del sitio; si da relleno, como si abrieras el enlace directo.
+      const attempts = [base + '/', null];
+      let pages = [];
+      let pageUrl = base;
+      let rawFirst = '';
+      let res = null;
+      let used = 0;
 
-      // Dirección final de la página: la de la respuesta si existe; si no, la que declara el propio HTML.
-      pageUrl = res.url || (res.request && res.request.url) || res.finalUrl || '';
-      if (!/^https?:\/\//i.test(pageUrl)) {
-        pageUrl = $('meta[property="og:url"]').attr('content') || $('link[rel="canonical"]').attr('href') || base;
+      for (let t = 0; t < attempts.length; t++) {
+        used = t + 1;
+        res = await fetchRaw(url, browserHeaders(attempts[t]));
+        if (res.status < 200 || res.status >= 300) throw new Error('HTTP ' + res.status + ' en ' + url);
+        const $ = cheerio.load(res.data);
+
+        // Dirección final de la página: la de la respuesta si existe; si no, la que declara el propio HTML.
+        pageUrl = res.url || (res.request && res.request.url) || res.finalUrl || '';
+        if (!/^https?:\/\//i.test(pageUrl)) {
+          pageUrl = $('meta[property="og:url"]').attr('content') || $('link[rel="canonical"]').attr('href') || base;
+        }
+
+        pages = [];
+        rawFirst = '';
+        $('main.strip div.panel > img').each(function (i, el) {
+          const raw = pickSrc($(el));
+          if (!raw) return;
+          if (!rawFirst) rawFirst = raw;
+          pages.push(resolveUrl(raw, pageUrl));
+        });
+        if (pages.length && !isDecoy(pages)) break;
       }
 
-      pages = [];
-      rawFirst = '';
-      $('main.strip div.panel > img').each(function (i, el) {
-        const raw = pickSrc($(el));
-        if (!raw) return;
-        if (!rawFirst) rawFirst = raw;
-        pages.push(resolveUrl(raw, pageUrl));
-      });
-      if (pages.length && !isDecoy(pages)) break;
-    }
+      if (DEBUG_PAGES) {
+        // Solo los nombres de las cookies que el sitio entrega, para saber si las imágenes dependen de una sesión.
+        const h = (res && res.headers) || {};
+        let sc = h['set-cookie'] || h['Set-Cookie'] || '';
+        if (Array.isArray(sc)) sc = sc.join(', ');
+        const cookies = String(sc).split(/,(?=\s*[^;,=\s]+=)/).map(function (c) { return c.split('=')[0].trim(); }).filter(Boolean).join(',');
+        throw new Error('DEBUG slug=' + slug + ' | intento=' + used + ' | relleno=' + isDecoy(pages) + ' | final=' + pageUrl +
+          ' | total=' + pages.length + ' | crudo=' + rawFirst + ' | p1=' + pages[0] + ' | ultima=' + pages[pages.length - 1] +
+          ' | cookies=' + (cookies || 'ninguna'));
+      }
 
-    if (DEBUG_PAGES) {
-      // Solo los nombres de las cookies que el sitio entrega, para saber si las imágenes dependen de una sesión.
-      const h = (res && res.headers) || {};
-      let sc = h['set-cookie'] || h['Set-Cookie'] || '';
-      if (Array.isArray(sc)) sc = sc.join(', ');
-      const cookies = String(sc).split(/,(?=\s*[^;,=\s]+=)/).map(function (c) { return c.split('=')[0].trim(); }).filter(Boolean).join(',');
-      throw new Error('DEBUG intento=' + used + ' | relleno=' + isDecoy(pages) + ' | final=' + pageUrl + ' | total=' + pages.length +
-        ' | crudo=' + rawFirst + ' | p1=' + pages[0] + ' | ultima=' + pages[pages.length - 1] + ' | cookies=' + (cookies || 'ninguna'));
-    }
+      if (!pages.length) throw new Error('No se encontraron imágenes en ' + url);
+      if (isDecoy(pages)) {
+        throw new Error('El sitio devolvió imágenes de relleno (cp-N) para este capítulo: lo tomó por un bot. Prueba más tarde.');
+      }
+      return pages;
+    });
 
-    if (!pages.length) throw new Error('No se encontraron imágenes en ' + url);
-    if (isDecoy(pages)) {
-      throw new Error('El sitio devolvió imágenes de relleno (cp-N) para este capítulo: lo tomó por un bot. Prueba más tarde.');
-    }
-    return { id: chapterId, mangaId: mangaId, pages: pages };
+    return { id: chapterId, mangaId: mangaId, pages: result };
   }
 }
 
