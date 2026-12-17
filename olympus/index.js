@@ -1,6 +1,7 @@
 // Olympus Scanlation para Sumizuri y Boundless Reader.
 // Portado de la extensión es.olympusscanlation de Keiyoushi (Mihon), leída desde su classes.dex.
 // Solo usa App y cheerio, que es lo que ofrecen ambas apps.
+// Las portadas y páginas llevan el Referer del sitio, que el servidor de imágenes exige.
 
 const DEFAULT_BASE = 'https://olympusxyz.com';
 // La extensión original descubre el dominio vigente leyendo el og:url de esta página.
@@ -133,7 +134,7 @@ function toResults(items) {
     const id = item.id != null ? String(item.id) : item.slug;
     if (seen[id]) return;
     seen[id] = true;
-    out.push({ mangaId: id, title: item.name, image: fixUrl(item.cover) });
+    out.push({ mangaId: id, title: item.name, image: fixUrl(item.cover), referer: (baseCache || DEFAULT_BASE) + '/' });
   });
   return out;
 }
@@ -263,6 +264,7 @@ class Source {
       mangaInfo: {
         title: m.name,
         image: fixUrl(m.cover),
+        referer: (baseCache || DEFAULT_BASE) + '/',
         desc: m.summary || '',
         status: completed ? 'COMPLETED' : 'ONGOING',
         tags: (m.genres || []).map((g) => ({ id: String(g.id), label: g.name })),
@@ -356,7 +358,7 @@ class Source {
       return pages;
     });
 
-    return { id: chapterId, mangaId: mangaId, pages: result };
+    return { id: chapterId, mangaId: mangaId, pages: result, referer: base + '/', headers: { Referer: base + '/' } };
   }
 }
 
