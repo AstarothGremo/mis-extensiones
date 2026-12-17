@@ -248,7 +248,9 @@ class Source {
   }
 
   async getMangaDetails(mangaId) {
+    let usedSlug = '';
     const res = await withSlug(mangaId, function (slug) {
+      usedSlug = slug;
       return api('/api/series/' + encodeURIComponent(slug) + '?type=comic');
     });
     const m = res.data || res;
@@ -262,12 +264,14 @@ class Source {
 
     return {
       mangaInfo: {
+        mangaId: String(mangaId),
         title: m.name,
         image: fixUrl(m.cover),
         referer: (baseCache || DEFAULT_BASE) + '/',
         desc: m.summary || '',
         status: completed ? 'COMPLETED' : 'ONGOING',
-        tags: (m.genres || []).map((g) => ({ id: String(g.id), label: g.name })),
+        tags: (m.genres || []).map((g) => String(g.name || '').trim()).filter(Boolean),
+        webURL: (baseCache || DEFAULT_BASE) + '/series/comic-' + usedSlug,
       },
     };
   }
@@ -293,12 +297,16 @@ class Source {
       }
       return out;
     });
-    return all.map((c) => ({
-      chapterId: String(c.id),
-      name: 'Capitulo ' + c.name,
-      number: parseFloat(c.name) || 0,
-      time: c.published_at ? new Date(c.published_at) : undefined,
-    }));
+    return all.map((c) => {
+      const t = c.published_at ? new Date(c.published_at).getTime() : NaN;
+      return {
+        id: String(c.id),
+        chapterId: String(c.id),
+        name: 'Capitulo ' + c.name,
+        number: parseFloat(c.name) || 0,
+        time: isNaN(t) ? undefined : t,
+      };
+    });
   }
 
   // Las páginas no vienen de la API: se leen del HTML del capítulo.
