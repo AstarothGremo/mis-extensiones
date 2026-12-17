@@ -31,7 +31,7 @@
     {
       "id": "olympus",
       "name": "Olympus",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "medium": "comics",
       "website": "https://olympusxyz.com",
       "iconUrl": "https://raw.githubusercontent.com/AstarothGremo/mis-extensiones/refs/heads/main/olympus.png",
@@ -46,7 +46,7 @@
       ],
       "language": "es",
       "contentRating": "mature",
-      "sha256": "cb97e591c177fe42230df92f87c4fb1ca5e4b934912918f16ea8e73645868abd"
+      "sha256": "7a2bed3c52e09254b491874263582ca523dceb9940eeefe77c7464916c0af5ab"
     }
   ]
 }
